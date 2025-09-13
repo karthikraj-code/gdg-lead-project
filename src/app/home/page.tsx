@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 
 export default async function HomePage() {
 
-  const cookieStore = await cookies();
+  const cookieStore = cookies();
   const supabase = createServerComponentClient({ cookies: () => cookieStore });
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) {

@@ -4,7 +4,7 @@ import type { Database, CareerAdvisorResponse, UserAnalytics } from './database.
 
 // Server-side Supabase client
 export const createServerClient = async () => {
-  const cookieStore = await cookies();
+  const cookieStore = cookies();
   return createServerComponentClient<Database>({ cookies: () => cookieStore });
 };
 

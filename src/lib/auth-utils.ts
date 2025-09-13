@@ -17,7 +17,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
  */
 export async function getCurrentUserId(): Promise<string | null> {
   try {
-    const cookieStore = await cookies();
+    const cookieStore = cookies() as any;
     
     // First, try to get the persistent user ID from our custom cookie
     const persistentUserId = cookieStore.get('user-id')?.value;
