@@ -28,7 +28,7 @@ Please provide a clear and concise answer based only on the given context. If th
 
     const result = await ai.generate({
       prompt,
-      model: 'googleai/gemini-1.5-flash',
+      model: 'googleai/gemini-2.5-flash',
     });
 
     return NextResponse.json({

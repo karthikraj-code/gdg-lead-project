@@ -142,7 +142,21 @@ export function AiSummarizerForm() {
             });
 
             if (extractedText.trim().length === 0) {
-              reject(new Error('No text found in PDF. The PDF might be corrupted or contain only images without recognizable text.'));
+              try {
+                console.log('⚠️ [PDF] LLM extraction returned empty text. Falling back to OCR...');
+                const ocrText = await extractTextFromPDFViaOCR(file);
+                if (ocrText.trim().length > 0) {
+                  console.log('✅ [PDF] OCR fallback extraction succeeded:', {
+                    fileName: file.name,
+                    extractedTextLength: ocrText.length,
+                  });
+                  resolve(ocrText);
+                } else {
+                  reject(new Error('No text found in PDF. This file appears to be image-only and OCR could not extract readable text.'));
+                }
+              } catch (ocrError: any) {
+                reject(new Error(ocrError?.message || 'No text found in PDF and OCR fallback failed.'));
+              }
             } else {
               resolve(extractedText);
             }
@@ -151,12 +165,32 @@ export function AiSummarizerForm() {
           }
         } catch (e: any) {
           console.error('PDF processing error:', e);
+          try {
+            console.log('⚠️ [PDF] LLM extraction failed. Attempting OCR fallback...');
+            const ocrText = await extractTextFromPDFViaOCR(file);
+            if (ocrText.trim().length > 0) {
+              resolve(ocrText);
+              return;
+            }
+          } catch (ocrError) {
+            console.error('PDF OCR fallback error:', ocrError);
+          }
           reject(new Error('Failed to process PDF file. Please try again or use text input instead.'));
         }
       };
       reader.onerror = (error) => reject(new Error('Failed to read PDF file. Please try again.'));
       reader.readAsDataURL(file); // Read as data URL to get base64
     });
+  }
+
+  async function extractTextFromPDFViaOCR(file: File): Promise<string> {
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+
+    const fileBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: fileBuffer }).promise;
+    const ocrText = await performOCR(pdf);
+    return ocrText;
   }
 
   async function performOCR(pdf: any): Promise<string> {

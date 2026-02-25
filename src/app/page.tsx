@@ -9,11 +9,20 @@ import { ScrollAnimate } from "@/components/scroll-animate";
 export default async function LandingPage({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | string[] | undefined };
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const cookieStore = cookies();
-  const supabase = createServerComponentClient({ cookies: () => cookieStore });
+  const cookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => cookieStore) as unknown as () => ReturnType<typeof cookies>,
+  });
   const { data: { user } } = await supabase.auth.getUser();
+  const resolvedSearchParams = await searchParams;
+  const error = Array.isArray(resolvedSearchParams.error)
+    ? resolvedSearchParams.error[0]
+    : resolvedSearchParams.error;
+  const description = Array.isArray(resolvedSearchParams.description)
+    ? resolvedSearchParams.description[0]
+    : resolvedSearchParams.description;
 
 
   // Redirect signed-in users directly to home
@@ -341,16 +350,16 @@ export default async function LandingPage({
               Explore domains, get AI-powered guidance, and turn learning into real projects with our cutting-edge platform.
             </p>
             <div className="mt-12 flex flex-col items-center justify-center gap-4">
-              {searchParams.error && (
+              {error && (
                 <div className="bg-red-500/20 border border-red-500/50 rounded-lg px-4 py-3 text-red-100 text-sm max-w-md text-center">
                   <div className="font-semibold">Authentication Error</div>
                   <div className="mt-1 text-xs opacity-90">
-                    {searchParams.error === 'access_denied' && 'Access was denied. Please try again.'}
-                    {searchParams.error === 'session_exchange_failed' && 'Session creation failed. Please try again.'}
-                    {searchParams.error === 'no_session_created' && 'Authentication completed but session was not created.'}
-                    {searchParams.error === 'auth_callback_failed' && 'Authentication callback failed. Please try again.'}
-                    {!['access_denied', 'session_exchange_failed', 'no_session_created', 'auth_callback_failed'].includes(searchParams.error as string) && 
-                      `Error: ${searchParams.error}${searchParams.description ? ` - ${searchParams.description}` : ''}`}
+                    {error === 'access_denied' && 'Access was denied. Please try again.'}
+                    {error === 'session_exchange_failed' && 'Session creation failed. Please try again.'}
+                    {error === 'no_session_created' && 'Authentication completed but session was not created.'}
+                    {error === 'auth_callback_failed' && 'Authentication callback failed. Please try again.'}
+                    {!['access_denied', 'session_exchange_failed', 'no_session_created', 'auth_callback_failed'].includes(error) && 
+                      `Error: ${error}${description ? ` - ${description}` : ''}`}
                   </div>
                 </div>
               )}

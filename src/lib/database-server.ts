@@ -4,8 +4,10 @@ import type { Database, CareerAdvisorResponse, UserAnalytics } from './database.
 
 // Server-side Supabase client
 export const createServerClient = async () => {
-  const cookieStore = cookies();
-  return createServerComponentClient<Database>({ cookies: () => cookieStore });
+  const cookieStore = await cookies();
+  return createServerComponentClient<Database>({
+    cookies: (() => cookieStore) as unknown as () => ReturnType<typeof cookies>,
+  });
 };
 
 // Get user's career advisor history (server-side)

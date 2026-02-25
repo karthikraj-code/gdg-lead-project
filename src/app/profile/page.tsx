@@ -8,8 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorBoundary } from "@/components/error-boundary";
 
 export default async function ProfilePage() {
+  const cookieStore = await cookies();
   const supabase = createServerComponentClient({
-    cookies,
+    cookies: (() => cookieStore) as unknown as () => ReturnType<typeof cookies>,
   });
 
   const { data } = await supabase.auth.getSession();

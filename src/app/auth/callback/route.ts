@@ -20,8 +20,10 @@ export async function GET(request: NextRequest) {
   if (code) {
 
 
-    const cookieStore = cookies();
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore });
+    const cookieStore = await cookies();
+    const supabase = createRouteHandlerClient({
+      cookies: (() => cookieStore) as unknown as () => ReturnType<typeof cookies>,
+    });
     const { data: { user } } = await supabase.auth.exchangeCodeForSession(code);
     
     if (user) {

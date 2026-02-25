@@ -15,9 +15,9 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const supabase = createServerComponentClient({
-    cookies: () => cookieStore,
+    cookies: (() => cookieStore) as unknown as () => ReturnType<typeof cookies>,
   });
 
   const { data: { user } } = await supabase.auth.getUser();

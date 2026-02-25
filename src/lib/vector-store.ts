@@ -2,21 +2,47 @@ import { SupabaseVectorStore } from "@langchain/community/vectorstores/supabase"
 import { createClient } from "@supabase/supabase-js";
 import { Document } from "langchain/document";
 import { HuggingFaceInferenceEmbeddings } from "@langchain/community/embeddings/hf";
-import { getUserIdWithFallback } from "./auth-utils";
+import { getCurrentAccessToken, getUserIdWithFallback } from "./auth-utils";
 
-// Initialize Supabase client with service role key for server-side operations
+// Initialize Supabase clients for server-side operations
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY;
 
 if (!supabaseUrl) {
   throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable");
 }
 
-if (!supabaseServiceKey) {
-  throw new Error("Missing SUPABASE_SERVICE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable");
+if (!supabaseAnonKey) {
+  throw new Error("Missing NEXT_PUBLIC_SUPABASE_ANON_KEY environment variable");
 }
 
-const supabaseClient = createClient(supabaseUrl, supabaseServiceKey);
+const serviceRoleClient = supabaseServiceKey
+  ? createClient(supabaseUrl, supabaseServiceKey)
+  : null;
+
+const createUserScopedClient = async () => {
+  const accessToken = await getCurrentAccessToken();
+
+  if (!accessToken) {
+    throw new Error(
+      "Unable to authenticate Supabase request. Set SUPABASE_SERVICE_KEY or sign in again to refresh session."
+    );
+  }
+
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  });
+};
+
+const expectedEmbeddingDimensions = Number.parseInt(
+  process.env.VECTOR_EMBEDDING_DIMENSIONS || '1536',
+  10
+);
 
 // Initialize Hugging Face Inference embeddings (free API)
 const embeddings = new HuggingFaceInferenceEmbeddings({
@@ -24,9 +50,35 @@ const embeddings = new HuggingFaceInferenceEmbeddings({
   apiKey: process.env.HUGGINGFACEHUB_API_KEY, // Optional, uses public API if not provided
 });
 
+function normalizeEmbeddingDimensions(embedding: number[]): number[] {
+  if (!Array.isArray(embedding) || embedding.length === 0) {
+    throw new Error('Embedding generation returned an empty vector');
+  }
+
+  if (!Number.isFinite(expectedEmbeddingDimensions) || expectedEmbeddingDimensions <= 0) {
+    throw new Error('Invalid VECTOR_EMBEDDING_DIMENSIONS value');
+  }
+
+  if (embedding.length === expectedEmbeddingDimensions) {
+    return embedding;
+  }
+
+  if (embedding.length > expectedEmbeddingDimensions) {
+    console.warn(
+      `⚠️ [VECTOR STORE] Truncating embedding from ${embedding.length} to ${expectedEmbeddingDimensions} dimensions`
+    );
+    return embedding.slice(0, expectedEmbeddingDimensions);
+  }
+
+  console.warn(
+    `⚠️ [VECTOR STORE] Padding embedding from ${embedding.length} to ${expectedEmbeddingDimensions} dimensions`
+  );
+  return [...embedding, ...Array(expectedEmbeddingDimensions - embedding.length).fill(0)];
+}
+
 // Initialize Supabase vector store
 const vectorStore = new SupabaseVectorStore(embeddings, {
-  client: supabaseClient,
+  client: serviceRoleClient ?? createClient(supabaseUrl, supabaseAnonKey),
   tableName: "documents",
   queryName: "match_documents",
 });
@@ -48,6 +100,14 @@ export interface VectorDocument {
 }
 
 export class VectorStoreService {
+  private async getDbClient() {
+    if (serviceRoleClient) {
+      return serviceRoleClient;
+    }
+
+    return createUserScopedClient();
+  }
+
   /**
    * Store a document in the vector store with automatic user ID detection
    */
@@ -64,6 +124,7 @@ export class VectorStoreService {
       if (!userId) {
         throw new Error("User ID is required to store documents");
       }
+      const dbClient = await this.getDbClient();
       console.log(`📄 [VECTOR STORE] Storing document...`);
       console.log(`📄 [VECTOR STORE] Content length: ${document.content.length} characters`);
       console.log(`📄 [VECTOR STORE] Title: ${document.metadata.title || 'Untitled'}`);
@@ -76,8 +137,10 @@ export class VectorStoreService {
       }
 
       // Generate embedding for the document
-      const embedding = await embeddings.embedQuery(document.content);
-      console.log(`📄 [VECTOR STORE] Generated embedding with ${embedding.length} dimensions`);
+      const rawEmbedding = await embeddings.embedQuery(document.content);
+      console.log(`📄 [VECTOR STORE] Generated embedding with ${rawEmbedding.length} dimensions`);
+      const embedding = normalizeEmbeddingDimensions(rawEmbedding);
+      console.log(`📄 [VECTOR STORE] Using embedding with ${embedding.length} dimensions`);
 
       // Prepare metadata
       const metadata = {
@@ -88,7 +151,7 @@ export class VectorStoreService {
       };
 
       // Insert directly into the database with proper user_id
-      const { data, error } = await supabaseClient
+      const { data, error } = await dbClient
         .from('documents')
         .insert({
           content: document.content,
@@ -131,6 +194,7 @@ export class VectorStoreService {
       if (!userId) {
         throw new Error("User ID is required to store documents");
       }
+      const dbClient = await this.getDbClient();
       console.log(`📄 [VECTOR STORE] Storing ${documents.length} documents...`);
       console.log(`📄 [VECTOR STORE] User ID: ${userId}`);
       
@@ -145,7 +209,8 @@ export class VectorStoreService {
         }
 
         // Generate embedding for each document
-        const embedding = await embeddings.embedQuery(doc.content);
+        const rawEmbedding = await embeddings.embedQuery(doc.content);
+        const embedding = normalizeEmbeddingDimensions(rawEmbedding);
         
         // Prepare metadata
         const metadata = {
@@ -164,7 +229,7 @@ export class VectorStoreService {
       }
 
       // Insert all documents at once
-      const { data, error } = await supabaseClient
+      const { data, error } = await dbClient
         .from('documents')
         .insert(documentInserts)
         .select('id');
@@ -208,10 +273,13 @@ export class VectorStoreService {
       }
 
       const startTime = Date.now();
+      const dbClient = await this.getDbClient();
       
       // Generate embedding for the query
-      const queryEmbedding = await embeddings.embedQuery(query);
-      console.log(`🔍 [RETRIEVER] Generated query embedding with ${queryEmbedding.length} dimensions`);
+      const rawQueryEmbedding = await embeddings.embedQuery(query);
+      console.log(`🔍 [RETRIEVER] Generated query embedding with ${rawQueryEmbedding.length} dimensions`);
+      const queryEmbedding = normalizeEmbeddingDimensions(rawQueryEmbedding);
+      console.log(`🔍 [RETRIEVER] Using query embedding with ${queryEmbedding.length} dimensions`);
 
       // Use the match_documents function with the correct signature
       const filterObject: any = {};
@@ -235,7 +303,7 @@ export class VectorStoreService {
 
       console.log(`🔍 [RETRIEVER] Using match_documents function with filter:`, filterObject);
 
-      const { data, error } = await supabaseClient.rpc('match_documents', {
+      const { data, error } = await dbClient.rpc('match_documents', {
         query_embedding: queryEmbedding,
         match_count: limit * 2, // Get more results to filter
         filter: filterObject
@@ -390,7 +458,9 @@ export class VectorStoreService {
     metadata: DocumentMetadata;
   }>> {
     try {
-      let query = supabaseClient
+      const dbClient = await this.getDbClient();
+
+      let query = dbClient
         .from("documents")
         .select("content, metadata")
         .limit(limit);
@@ -426,7 +496,9 @@ export class VectorStoreService {
     contentPreview: string;
   }> {
     try {
-      const { data, error } = await supabaseClient
+      const dbClient = await this.getDbClient();
+
+      const { data, error } = await dbClient
         .from("documents")
         .select("content, metadata")
         .eq("id", documentId)

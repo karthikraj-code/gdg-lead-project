@@ -17,7 +17,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
  */
 export async function getCurrentUserId(): Promise<string | null> {
   try {
-    const cookieStore = cookies() as any;
+    const cookieStore = await cookies();
     
     // First, try to get the persistent user ID from our custom cookie
     const persistentUserId = cookieStore.get('user-id')?.value;
@@ -54,6 +54,48 @@ export async function getCurrentUserId(): Promise<string | null> {
     
   } catch (error) {
     console.error('❌ [AUTH] Error in getCurrentUserId:', error);
+    return null;
+  }
+}
+
+/**
+ * Get current user's access token from auth cookies.
+ * Required for server-side RLS-safe database operations when service role key is not used.
+ */
+export async function getCurrentAccessToken(): Promise<string | null> {
+  try {
+    const cookieStore = await cookies();
+
+    // Direct token cookie pattern
+    const directAccessToken = cookieStore.get('sb-access-token')?.value;
+    if (directAccessToken) {
+      return directAccessToken;
+    }
+
+    // Auth helpers project-scoped cookie pattern: sb-<project-ref>-auth-token
+    const projectRef = supabaseUrl.replace('https://', '').split('.')[0];
+    const authCookie = cookieStore.get(`sb-${projectRef}-auth-token`)?.value;
+    if (!authCookie) {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(authCookie);
+
+      if (parsed && typeof parsed === 'object' && typeof parsed.access_token === 'string') {
+        return parsed.access_token;
+      }
+
+      if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
+        return parsed[0];
+      }
+    } catch {
+      // Ignore parse error and continue to no-token return
+    }
+
+    return null;
+  } catch (error) {
+    console.error('❌ [AUTH] Error in getCurrentAccessToken:', error);
     return null;
   }
 }

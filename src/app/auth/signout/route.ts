@@ -4,7 +4,10 @@ import { NextResponse } from 'next/server';
 
 export async function POST() {
   try {
-    const supabase = createRouteHandlerClient({ cookies });
+    const cookieStore = await cookies();
+    const supabase = createRouteHandlerClient({
+      cookies: (() => cookieStore) as unknown as () => ReturnType<typeof cookies>,
+    });
     
     // Sign out from Supabase
     const { error } = await supabase.auth.signOut();

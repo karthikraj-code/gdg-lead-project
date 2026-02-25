@@ -5,11 +5,11 @@ config();
 
 const apiKey = process.env.GEMINI_API_KEY;
 console.log('Gemini API Key (masked):', apiKey ? apiKey.slice(0, 8) + '...' : 'NOT SET');
-console.log('Gemini Model:', 'googleai/gemini-2.0-flash');
+console.log('Gemini Model:', 'googleai/gemini-2.5-flash');
 
 export const ai = genkit({
   plugins: [
     googleAI({ apiKey })
   ],
-  model: 'googleai/gemini-2.0-flash',
+  model: 'googleai/gemini-2.5-flash',
 });

@@ -291,23 +291,16 @@ export async function getUserQuizStats(userId: string): Promise<{
       .from('user_analytics')
       .select('total_quiz_sessions, average_quiz_score, best_quiz_score')
       .eq('user_id', userId)
-      .single();
+      .maybeSingle();
 
     if (analyticsError) {
-      console.error('Error fetching quiz analytics:', analyticsError);
-      console.error('Analytics error details:', {
-        message: analyticsError.message || 'No message',
-        details: analyticsError.details || 'No details',
-        hint: analyticsError.hint || 'No hint',
-        code: analyticsError.code || 'No code',
-        fullError: JSON.stringify(analyticsError, null, 2)
+      console.error('Error fetching quiz analytics:', {
+        code: analyticsError.code,
+        message: analyticsError.message,
+        details: analyticsError.details,
+        hint: analyticsError.hint,
       });
-      
-      // If the error is "no rows returned" (PGRST116), this means the user has no analytics data yet
-      if (analyticsError.code === 'PGRST116') {
-        console.log('ℹ️ No analytics data found for user - this is normal for new users');
-        analytics = null; // Set analytics to null so we handle it gracefully below
-      }
+      analytics = null;
     } else {
       console.log('✅ Analytics fetched successfully:', analytics);
     }
